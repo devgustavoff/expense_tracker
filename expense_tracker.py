@@ -1,0 +1,184 @@
+import argparse
+import json
+from tabulate import tabulate
+from datetime import date
+import calendar
+import os
+
+DATA_FILE = os.path.join(os.path.expanduser("~"), ".expense_tracker", "data.json")
+DATA_DIR = os.path.dirname(DATA_FILE)
+
+def non_negative_amount(number: str):
+    try:
+        number = float(number)
+    except ValueError:
+        raise argparse.ArgumentTypeError("Invalid argument. Program only accept numbers.")
+    
+    if number < 0:
+        raise argparse.ArgumentTypeError("Program does not accept negative value.")
+
+    return number
+
+def valid_mouth(number: str):
+    try:
+        number = int(number)
+    except ValueError:
+        raise argparse.ArgumentTypeError("Invalid argument. Program only accepts interger numbers")
+
+    if number > 12 or number <= 0:
+        raise argparse.ArgumentTypeError("Program wait a valid month")
+
+    return number
+
+def load_expenses() -> dict:
+    if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, "r") as file:
+            expenses = json.load(file)
+    else:
+        expenses = {
+            "next_id": 1,
+            "expenses": {}
+        }
+
+    return expenses
+    
+def storage(data: dict) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+
+    with open(DATA_FILE, "w") as file:
+        json.dump(data, file, indent=4)
+
+def add(description: str, amount: float) -> int:
+    expenses = load_expenses()
+    expense_id = expenses["next_id"]
+    expenses["expenses"][expense_id] = {
+        "description": description,
+        "amount": round(amount, 2),
+        "date": date.today().isoformat()
+    }
+    expenses["next_id"] += 1
+
+    storage(expenses)
+    return expense_id
+
+def update(id: str, description: str = None, amount: float = None) -> str:
+    expenses = load_expenses()
+
+    if description is not None:
+        expenses["expenses"][id]["description"] = description
+
+    if amount is not None:
+        expenses["expenses"][id]["amount"] = round(amount, 2)
+
+    storage(expenses)
+
+    return id
+
+def delete(id: str) -> str:
+    expenses = load_expenses()
+    expenses["expenses"].pop(id)
+    storage(expenses)
+
+    return id
+
+def delete_all() -> str:
+    expenses = load_expenses()
+    if not expenses["expenses"]:
+        return "No expenses found."
+    expenses["expenses"].clear()
+    storage(expenses)
+
+    return "Deleted all expenses."
+
+def display_expenses() -> None:
+    expenses = load_expenses()
+    if not expenses["expenses"]:
+        return "No expenses found."
+    for key in expenses["expenses"]:
+        expenses["expenses"][key]["date"] = date.fromisoformat(expenses["expenses"][key]["date"])
+    expenses_list = list()
+    for key, value in expenses["expenses"].items():
+        temp_dict = {
+            "ID": key,
+            "Date": value["date"],
+            "Description": value["description"],
+            "Amount": value["amount"]
+        }
+        expenses_list.append(temp_dict)
+    table = tabulate(expenses_list, headers="keys", tablefmt="rst")
+    return table
+
+def summary(month: int = None) -> float:
+    expenses = load_expenses()
+
+    for key in expenses["expenses"]:
+        expenses["expenses"][key]["date"] = date.fromisoformat(expenses["expenses"][key]["date"])
+
+    if month:
+        total = sum([expenses["expenses"][key]["amount"] for key in expenses["expenses"] if expenses["expenses"][key]["date"].month == month and expenses["expenses"][key]["date"].year == date.today().year])
+        return total
+
+    total = sum([expenses["expenses"][key]["amount"]for key in expenses["expenses"]])
+
+    return total
+
+def main():
+    parser = argparse.ArgumentParser()
+    subparser = parser.add_subparsers(dest="command", required=True)
+
+    # Command add
+    parser_add = subparser.add_parser("add", help="Add a new expense")
+    parser_add.add_argument("--description", type=str, help="Expense Description", required=True)
+    parser_add.add_argument("--amount", type=non_negative_amount, help="Value of expense", required=True)
+
+    # Command update
+    parser_update = subparser.add_parser("update", help="Update an expense")
+    parser_update.add_argument("--id", type=str, help="Expense ID", required=True)
+    parser_update.add_argument("--description", type=str, help="Update description of expense")
+    parser_update.add_argument("--amount", type=non_negative_amount, help="Update amount of expense")
+
+    # Command delete
+    parser_delete = subparser.add_parser("delete", help="Delete an expense")
+    group = parser_delete.add_mutually_exclusive_group(required=True)
+    group.add_argument("--id", type=str, help="Expense ID")
+    group.add_argument("--all", action="store_true", help="Delete all expenses")
+
+    # Commad list
+    parser_list = subparser.add_parser("list", help="Display all expenses")
+
+    # Commad summary
+    parser_summary = subparser.add_parser("summary", help="Show total of all expenses")
+    parser_summary.add_argument("--month", type=valid_mouth, help="Show total of expenses in specific month")
+
+    args = parser.parse_args()
+
+    if args.command == "add":
+        expense_id = add(args.description, args.amount)
+        print(f"Expense added successfully (ID: {expense_id})")
+    elif args.command == "update":
+        try:
+            expense_id = update(args.id, args.description, args.amount)
+            print(f"Expense updated successfully (ID: {expense_id})")
+        except KeyError:
+            print(f"This ID: {args.id} not exist.")
+    elif args.command == "delete":
+        if args.all:
+            message = delete_all()
+            print(message)
+        else:
+            try:
+                expense_id = delete(args.id)
+                print(f"Expense deleted successfully (ID: {expense_id})")
+            except KeyError:
+                print(f"This ID: {args.id} not exist.")
+    elif args.command == "list":
+        print(display_expenses())
+    elif args.command == "summary":
+        total = summary(args.month)
+        if args.month is not None:
+            print(f"Total expenses for {calendar.month_name[args.month]}: ${total:.2f}")
+        else:
+            print(f"Total expenses: ${total:.2f}")
+
+if __name__ == "__main__":
+    main()
