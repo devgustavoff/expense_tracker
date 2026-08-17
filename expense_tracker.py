@@ -31,16 +31,20 @@ def valid_mouth(number: str):
     return number
 
 def load_expenses() -> dict:
-    if os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "r") as file:
-            expenses = json.load(file)
-    else:
-        expenses = {
-            "next_id": 1,
-            "expenses": {}
-        }
+    default = {"next_id": 1, "expenses": {}}
 
-    return expenses
+    if not os.path.exists(DATA_FILE):
+        return default
+    
+    with open(DATA_FILE, 'r') as file:
+        data = json.load(file)
+
+    if "expenses" not in data or "next_id" not in data:
+        old_expenses = data if "next_id" not in data else data.get("expenses", {})
+        max_id = max((int(key) for key in old_expenses), default=0)
+        return {"next_id": max_id + 1, "expenses": old_expenses}
+
+    return data
     
 def storage(data: dict) -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
