@@ -52,27 +52,31 @@ def storage(data: dict) -> None:
     with open(DATA_FILE, "w") as file:
         json.dump(data, file, indent=4)
 
-def add(description: str, amount: float) -> int:
+def add(description: str, amount: float, category: str = None) -> int:
     expenses = load_expenses()
     expense_id = expenses["next_id"]
     expenses["expenses"][expense_id] = {
-        "description": description,
+        "description": description.title(),
         "amount": round(amount, 2),
-        "date": date.today().isoformat()
+        "date": date.today().isoformat(),
+        "category": category.title() if category else None
     }
     expenses["next_id"] += 1
 
     storage(expenses)
     return expense_id
 
-def update(id: str, description: str = None, amount: float = None) -> str:
+def update(id: str, description: str = None, amount: float = None, category: str = None) -> str:
     expenses = load_expenses()
 
     if description is not None:
-        expenses["expenses"][id]["description"] = description
+        expenses["expenses"][id]["description"] = description.title()
 
     if amount is not None:
         expenses["expenses"][id]["amount"] = round(amount, 2)
+
+    if category is not None:
+        expenses["expenses"][id]["category"] = category.title()
 
     storage(expenses)
 
@@ -94,7 +98,7 @@ def delete_all() -> str:
 
     return "Deleted all expenses."
 
-def display_expenses() -> None:
+def display_expenses(category: str = None) -> None:
     expenses = load_expenses()
     if not expenses["expenses"]:
         return "No expenses found."
@@ -106,11 +110,20 @@ def display_expenses() -> None:
             "ID": key,
             "Date": value["date"],
             "Description": value["description"],
-            "Amount": value["amount"]
+            "Amount": value["amount"],
+            "Category": value.get("category") or "-"
         }
         expenses_list.append(temp_dict)
-    table = tabulate(expenses_list, headers="keys", tablefmt="rst")
-    return table
+
+    if category is not None:
+        table = [expense for expense in expenses_list if expense["Category"] == category.title()]
+
+        if not table:
+            return "No expenses found for this category."
+        
+        return tabulate(table, headers="keys", tablefmt="rst")
+
+    return tabulate(expenses_list, headers="keys", tablefmt="rst")
 
 def summary(month: int = None) -> float:
     expenses = load_expenses()
@@ -126,6 +139,12 @@ def summary(month: int = None) -> float:
 
     return total
 
+def category(id: str, lable: str) -> str:
+    data = load_expenses()
+    data["expenses"][id]["category"] = lable.title()
+    storage(data)
+    return id
+
 def main():
     parser = argparse.ArgumentParser()
     subparser = parser.add_subparsers(dest="command", required=True)
@@ -134,12 +153,14 @@ def main():
     parser_add = subparser.add_parser("add", help="Add a new expense")
     parser_add.add_argument("--description", type=str, help="Expense Description", required=True)
     parser_add.add_argument("--amount", type=non_negative_amount, help="Value of expense", required=True)
+    parser_add.add_argument("--category", type=str ,help="Category of expense")
 
     # Command update
     parser_update = subparser.add_parser("update", help="Update an expense")
     parser_update.add_argument("--id", type=str, help="Expense ID", required=True)
     parser_update.add_argument("--description", type=str, help="Update description of expense")
     parser_update.add_argument("--amount", type=non_negative_amount, help="Update amount of expense")
+    parser_update.add_argument("--category", type=str, help="Update category of expense")
 
     # Command delete
     parser_delete = subparser.add_parser("delete", help="Delete an expense")
@@ -149,19 +170,25 @@ def main():
 
     # Commad list
     parser_list = subparser.add_parser("list", help="Display all expenses")
+    parser_list.add_argument("--category", help="Dlisplay expenses of specified category")
 
     # Commad summary
     parser_summary = subparser.add_parser("summary", help="Show total of all expenses")
     parser_summary.add_argument("--month", type=valid_mouth, help="Show total of expenses in specific month")
 
+    # Command category
+    parser_category = subparser.add_parser("category", help="Add a specified category for an expense")
+    parser_category.add_argument("--id", type=str, help="Expense ID", required=True)
+    parser_category.add_argument("-c", type=str, help="Category lable", required=True)
+
     args = parser.parse_args()
 
     if args.command == "add":
-        expense_id = add(args.description, args.amount)
+        expense_id = add(args.description, args.amount, args.category)
         print(f"Expense added successfully (ID: {expense_id})")
     elif args.command == "update":
         try:
-            expense_id = update(args.id, args.description, args.amount)
+            expense_id = update(args.id, args.description, args.amount, args.category)
             print(f"Expense updated successfully (ID: {expense_id})")
         except KeyError:
             print(f"This ID: {args.id} not exist.")
@@ -176,13 +203,18 @@ def main():
             except KeyError:
                 print(f"This ID: {args.id} not exist.")
     elif args.command == "list":
-        print(display_expenses())
+        print(display_expenses(args.category))
     elif args.command == "summary":
         total = summary(args.month)
         if args.month is not None:
             print(f"Total expenses for {calendar.month_name[args.month]}: ${total:.2f}")
         else:
             print(f"Total expenses: ${total:.2f}")
-
+    elif args.command == "category":
+        try:
+            expense_id = category(args.id, args.c)
+            print(f"Category added successfully (ID: {expense_id})")
+        except KeyError:
+            print(f"This ID: {args.id} not exist.")
 if __name__ == "__main__":
     main()
