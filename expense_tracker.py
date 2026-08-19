@@ -8,7 +8,7 @@ import os
 DATA_FILE = os.path.join(os.path.expanduser("~"), ".expense_tracker", "data.json")
 DATA_DIR = os.path.dirname(DATA_FILE)
 
-def non_negative_amount(number: str):
+def non_negative_value(number: str):
     try:
         number = float(number)
     except ValueError:
@@ -31,18 +31,13 @@ def valid_mouth(number: str):
     return number
 
 def load_expenses() -> dict:
-    default = {"next_id": 1, "expenses": {}}
+    default = {"next_id": 1, "expenses": {}, "budgets": {}}
 
     if not os.path.exists(DATA_FILE):
         return default
     
     with open(DATA_FILE, 'r') as file:
         data = json.load(file)
-
-    if "expenses" not in data or "next_id" not in data:
-        old_expenses = data if "next_id" not in data else data.get("expenses", {})
-        max_id = max((int(key) for key in old_expenses), default=0)
-        return {"next_id": max_id + 1, "expenses": old_expenses}
 
     return data
     
@@ -74,6 +69,11 @@ def update(id: str, description: str = None, amount: float = None, category: str
 
     if amount is not None:
         expenses["expenses"][id]["amount"] = round(amount, 2)
+        month = date.fromisoformat(expenses["expenses"][id]["date"]).month
+        month_summary = summary(month=month)
+        bdg = expenses["budgets"].get(str(month))
+        if bdg is not None and month_summary > bdg:
+            print(f"You have exceeded the budget of month {calendar.month_name[month]}\nBudget: ${bdg:.2f}")
 
     if category is not None:
         expenses["expenses"][id]["category"] = category.title()
@@ -145,6 +145,15 @@ def category(id: str, lable: str) -> str:
     storage(data)
     return id
 
+def budget(month: int, budget_value: float) -> int:
+    data = load_expenses()
+
+    data["budgets"][month] = budget_value
+
+    storage(data)
+
+    return month
+
 def main():
     parser = argparse.ArgumentParser()
     subparser = parser.add_subparsers(dest="command", required=True)
@@ -152,14 +161,14 @@ def main():
     # Command add
     parser_add = subparser.add_parser("add", help="Add a new expense")
     parser_add.add_argument("--description", type=str, help="Expense Description", required=True)
-    parser_add.add_argument("--amount", type=non_negative_amount, help="Value of expense", required=True)
+    parser_add.add_argument("--amount", type=non_negative_value, help="Value of expense", required=True)
     parser_add.add_argument("--category", type=str ,help="Category of expense")
 
     # Command update
     parser_update = subparser.add_parser("update", help="Update an expense")
     parser_update.add_argument("--id", type=str, help="Expense ID", required=True)
     parser_update.add_argument("--description", type=str, help="Update description of expense")
-    parser_update.add_argument("--amount", type=non_negative_amount, help="Update amount of expense")
+    parser_update.add_argument("--amount", type=non_negative_value, help="Update amount of expense")
     parser_update.add_argument("--category", type=str, help="Update category of expense")
 
     # Command delete
@@ -181,11 +190,23 @@ def main():
     parser_category.add_argument("--id", type=str, help="Expense ID", required=True)
     parser_category.add_argument("-c", type=str, help="Category lable", required=True)
 
+    # Command budget
+    parser_budget = subparser.add_parser("budget", help="Add budget a specified month")
+    parser_budget.add_argument("--month", type=valid_mouth, help="Month", required=True)
+    parser_budget.add_argument("--value", type=non_negative_value, help="Budget value", required=True)
+
     args = parser.parse_args()
 
     if args.command == "add":
         expense_id = add(args.description, args.amount, args.category)
         print(f"Expense added successfully (ID: {expense_id})")
+
+        month_summary = summary(date.today().month)
+        bdg = load_expenses()["budgets"].get(str(date.today().month))
+
+        if bdg is not None and month_summary > bdg:
+            print(f"You have exceeded the budget of month {calendar.month_name[date.today().month]}. \nBudget: ${bdg:.2f}")
+
     elif args.command == "update":
         try:
             expense_id = update(args.id, args.description, args.amount, args.category)
@@ -216,5 +237,9 @@ def main():
             print(f"Category added successfully (ID: {expense_id})")
         except KeyError:
             print(f"This ID: {args.id} not exist.")
+    elif args.command == "budget":
+        month = budget(args.month, args.value)
+        print(f"Budget added to {calendar.month_name[month]} successfully.")
+    
 if __name__ == "__main__":
     main()
