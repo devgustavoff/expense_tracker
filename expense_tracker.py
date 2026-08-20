@@ -4,29 +4,31 @@ from tabulate import tabulate
 from datetime import date
 import calendar
 import os
+import csv
 
 DATA_FILE = os.path.join(os.path.expanduser("~"), ".expense_tracker", "data.json")
 DATA_DIR = os.path.dirname(DATA_FILE)
+CSV_FILE = os.path.join(os.path.expanduser("~"), "expenses.csv")
 
 def non_negative_value(number: str):
     try:
         number = float(number)
     except ValueError:
-        raise argparse.ArgumentTypeError("Invalid argument. Program only accept numbers.")
+        raise argparse.ArgumentTypeError("Invalid argument. Program only accepts numbers.")
     
     if number < 0:
-        raise argparse.ArgumentTypeError("Program does not accept negative value.")
+        raise argparse.ArgumentTypeError("The program does not accept negative values.")
 
     return number
 
-def valid_mouth(number: str):
+def valid_month(number: str):
     try:
         number = int(number)
     except ValueError:
-        raise argparse.ArgumentTypeError("Invalid argument. Program only accepts interger numbers")
+        raise argparse.ArgumentTypeError("Invalid argument. Program only accepts integer numbers.")
 
     if number > 12 or number <= 0:
-        raise argparse.ArgumentTypeError("Program wait a valid month")
+        raise argparse.ArgumentTypeError("Expected a valid month (1-12)")
 
     return number
 
@@ -139,9 +141,9 @@ def summary(month: int = None) -> float:
 
     return total
 
-def category(id: str, lable: str) -> str:
+def category(id: str, label: str) -> str:
     data = load_expenses()
-    data["expenses"][id]["category"] = lable.title()
+    data["expenses"][id]["category"] = label.title()
     storage(data)
     return id
 
@@ -153,6 +155,31 @@ def budget(month: int, budget_value: float) -> int:
     storage(data)
 
     return month
+
+def to_csv() -> str:
+    data = load_expenses()
+
+    if not data["expenses"]:
+        return "Do not have expenses yet."
+    
+    fields = ["ID", "Description", "Amount", "Date", "Category"]
+    expenses = []
+    for key, value in data["expenses"].items():
+        expenses.append(
+            {
+                "ID": key,
+                "Description": value["description"],
+                "Amount": value["amount"],
+                "Date": value["date"],
+                "Category": value.get("category") or "-"
+            }
+        )
+    with open(CSV_FILE, "w") as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(expenses)
+
+    return "Expenses exported to CSV file"
 
 def main():
     parser = argparse.ArgumentParser()
@@ -177,23 +204,26 @@ def main():
     group.add_argument("--id", type=str, help="Expense ID")
     group.add_argument("--all", action="store_true", help="Delete all expenses")
 
-    # Commad list
+    # Command list
     parser_list = subparser.add_parser("list", help="Display all expenses")
-    parser_list.add_argument("--category", help="Dlisplay expenses of specified category")
+    parser_list.add_argument("--category", help="Display expenses of specified category")
 
-    # Commad summary
+    # Command summary
     parser_summary = subparser.add_parser("summary", help="Show total of all expenses")
-    parser_summary.add_argument("--month", type=valid_mouth, help="Show total of expenses in specific month")
+    parser_summary.add_argument("--month", type=valid_month, help="Show total of expenses in specific month")
 
     # Command category
     parser_category = subparser.add_parser("category", help="Add a specified category for an expense")
     parser_category.add_argument("--id", type=str, help="Expense ID", required=True)
-    parser_category.add_argument("-c", type=str, help="Category lable", required=True)
+    parser_category.add_argument("-c", type=str, help="Category label", required=True)
 
     # Command budget
-    parser_budget = subparser.add_parser("budget", help="Add budget a specified month")
-    parser_budget.add_argument("--month", type=valid_mouth, help="Month", required=True)
+    parser_budget = subparser.add_parser("budget", help="Set a budget for a month")
+    parser_budget.add_argument("--month", type=valid_month, help="Month", required=True)
     parser_budget.add_argument("--value", type=non_negative_value, help="Budget value", required=True)
+
+    # Command csv
+    parser_csv = subparser.add_parser("csv", help="Export expenses to a CSV file.")
 
     args = parser.parse_args()
 
@@ -212,7 +242,7 @@ def main():
             expense_id = update(args.id, args.description, args.amount, args.category)
             print(f"Expense updated successfully (ID: {expense_id})")
         except KeyError:
-            print(f"This ID: {args.id} not exist.")
+            print(f"Expense with ID: {args.id} does not exist.")
     elif args.command == "delete":
         if args.all:
             message = delete_all()
@@ -222,7 +252,7 @@ def main():
                 expense_id = delete(args.id)
                 print(f"Expense deleted successfully (ID: {expense_id})")
             except KeyError:
-                print(f"This ID: {args.id} not exist.")
+                print(f"Expense with ID: {args.id} does not exist.")
     elif args.command == "list":
         print(display_expenses(args.category))
     elif args.command == "summary":
@@ -236,10 +266,12 @@ def main():
             expense_id = category(args.id, args.c)
             print(f"Category added successfully (ID: {expense_id})")
         except KeyError:
-            print(f"This ID: {args.id} not exist.")
+            print(f"Expense with ID: {args.id} does not exist.")
     elif args.command == "budget":
         month = budget(args.month, args.value)
         print(f"Budget added to {calendar.month_name[month]} successfully.")
-    
+    elif args.command == "csv":
+        print(to_csv())
+
 if __name__ == "__main__":
     main()
